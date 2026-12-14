@@ -38,3 +38,5 @@ target/
 # Configuración local
 application-local.yml
 application-local.properties
+# Ignorar Digest
+digest.txt
