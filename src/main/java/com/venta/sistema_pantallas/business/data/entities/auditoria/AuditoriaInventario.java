@@ -46,4 +46,9 @@ public class AuditoriaInventario {
             orphanRemoval = true
     )
     private List<DetalleAuditoria> detalles = new ArrayList<>();
+
+    public void agregarDetalle(DetalleAuditoria detalle) {
+        detalles.add(detalle);
+        detalle.setAuditoria(this);
+    }
 }

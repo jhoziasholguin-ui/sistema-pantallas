@@ -12,6 +12,7 @@ import com.venta.sistema_pantallas.business.data.entities.enums.TipoStock;
                 name = "uk_detalle_auditoria",
                 columnNames = {"id_auditoria", "id_producto", "tipo_stock"}))
 @AllArgsConstructor
+@NoArgsConstructor
 @Builder
 @Getter
 @Setter

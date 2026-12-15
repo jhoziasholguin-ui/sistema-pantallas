@@ -129,5 +129,23 @@ public class InventarioServiceImpl implements InventarioService {
                 .divide(BigDecimal.valueOf(stockPropio + cantidad), 2, RoundingMode.HALF_UP);
     }
 
+    @Override
+    @Transactional
+    public void ajustarStock(Long idProducto, TipoStock tipo, int cantidadReal,
+                             String motivo, String referencia) {
+        if (cantidadReal < 0) {
+            throw new IllegalArgumentException("La cantidad real no puede ser negativa");
+        }
+        ProductoPantalla producto = bloquearProducto(idProducto);
+        int diferencia = cantidadReal - obtenerStock(producto, tipo);
+        if (diferencia == 0) {
+            return;
+        }
+        aplicarMovimiento(producto, Math.abs(diferencia),
+                diferencia < 0 ? tipo : null,   // faltante: sale de ese stock
+                diferencia > 0 ? tipo : null,   // sobrante: entra a ese stock
+                TipoMovimiento.AJUSTE_INVENTARIO, null, referencia, motivo);
+    }
+
 
 }

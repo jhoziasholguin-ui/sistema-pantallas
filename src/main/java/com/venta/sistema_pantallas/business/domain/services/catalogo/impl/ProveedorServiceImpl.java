@@ -115,7 +115,7 @@ public class ProveedorServiceImpl implements ProveedorService {
     public Page<ProveedorResponseDto> listarPaginado(
             boolean estado, int pagina, int tamanio, String ordenarPor, String direccion) {
         Pageable pageable = crearPageable(pagina, tamanio, ordenarPor, direccion);
-        return proveedorRepository.findAll(pageable).map(this::convertirAResponse);
+        return proveedorRepository.findByEstado(estado, pageable).map(this::convertirAResponse);
     }
 
     @Override

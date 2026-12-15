@@ -12,4 +12,7 @@ public interface InventarioService {
 
     void moverStock(Long idProducto, int cantidad, TipoStock origen, TipoStock destino,
                     TipoMovimiento tipo, String referencia, String motivo);
+
+    void ajustarStock(Long idProducto, TipoStock tipo, int cantidadReal,
+                      String motivo, String referencia);
 }

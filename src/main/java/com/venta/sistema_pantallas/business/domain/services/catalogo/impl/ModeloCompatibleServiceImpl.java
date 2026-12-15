@@ -2,6 +2,7 @@ package com.venta.sistema_pantallas.business.domain.services.catalogo.impl;
 
 import com.venta.sistema_pantallas.business.api.dtos.catalogo.ModeloCompatibleRequestDto;
 import com.venta.sistema_pantallas.business.api.dtos.catalogo.ModeloCompatibleResponseDto;
+import com.venta.sistema_pantallas.business.api.exceptions.ModeloNoEncontradoException;
 import com.venta.sistema_pantallas.business.data.entities.catalogo.ModeloCompatible;
 import com.venta.sistema_pantallas.business.data.repositories.catalogo.ModeloCompatibleRepository;
 import com.venta.sistema_pantallas.business.domain.mappers.catalogo.ModeloCompatibleMapper;
@@ -41,9 +42,7 @@ public class ModeloCompatibleServiceImpl implements ModeloCompatibleService {
     @Transactional(readOnly = true)
     public ModeloCompatibleResponseDto buscarPorId(Long id) {
         ModeloCompatible modelo = repository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "No se encontro el modelo compatible con ID: "+id
-                ));
+                .orElseThrow(() -> new ModeloNoEncontradoException(id));
         return mapper.toResponseDto(modelo);
     }
 }

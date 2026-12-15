@@ -7,6 +7,7 @@ import com.venta.sistema_pantallas.business.data.repositories.catalogo.ProductoC
 import com.venta.sistema_pantallas.business.data.repositories.catalogo.ProductoPantallaRepository;
 import com.venta.sistema_pantallas.business.domain.mappers.catalogo.ProductoPantallaMapper;
 import com.venta.sistema_pantallas.business.data.entities.catalogo.ProductoPantalla;
+import com.venta.sistema_pantallas.business.domain.services.auditoria.BitacoraService;
 import com.venta.sistema_pantallas.business.domain.services.catalogo.ProductoPantallaService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -21,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -34,6 +36,7 @@ public class ProductoPantallaServiceImpl implements ProductoPantallaService {
     private final ProductoPantallaRepository productoPantallaRepository;
     private final ProductoPantallaMapper productoPantallaMapper;
     private final ProductoCompatibilidadRepository compatibilidadRepository;
+    private final BitacoraService bitacoraService;
 
     @Override
     @Transactional
@@ -87,8 +90,14 @@ public class ProductoPantallaServiceImpl implements ProductoPantallaService {
 
             throw new SkuDuplicadoException(request.getSku());
         }
+        BigDecimal precioAnterior = producto.getPrecioVenta();
 
         productoPantallaMapper.updateEntity(request, producto);
+        if (precioAnterior.compareTo(request.getPrecioVenta()) != 0) {
+            bitacoraService.registrar(BitacoraService.USUARIO_SISTEMA, "PRECIOS", "CAMBIO_PRECIO_VENTA",
+                    producto.getSku() + ": S/ " + precioAnterior,
+                    producto.getSku() + ": S/ " + request.getPrecioVenta(), null);
+        }
 
         ProductoPantalla productoActualizado = productoPantallaRepository.save(producto);
 

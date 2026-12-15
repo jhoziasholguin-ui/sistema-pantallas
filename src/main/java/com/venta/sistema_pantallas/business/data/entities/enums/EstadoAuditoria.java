@@ -5,5 +5,6 @@ public enum EstadoAuditoria {
     PENDIENTE,
     PENDIENTE_APROBACION,
     APROBADA,
-    CONFORME
+    CONFORME,
+    RECHAZADA,
 }
