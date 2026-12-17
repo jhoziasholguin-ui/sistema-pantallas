@@ -3,10 +3,17 @@ package com.venta.sistema_pantallas.business.domain.services.catalogo.impl;
 import com.venta.sistema_pantallas.business.api.dtos.catalogo.ProductoFichaResponseDto;
 import com.venta.sistema_pantallas.business.api.dtos.catalogo.ProductoPantallaRequestDto;
 import com.venta.sistema_pantallas.business.api.dtos.catalogo.ProductoPantallaResponseDto;
+import com.venta.sistema_pantallas.business.api.exceptions.ModeloNoEncontradoException;
+import com.venta.sistema_pantallas.business.api.exceptions.ProductoPantallaNoEncontradoException;
+import com.venta.sistema_pantallas.business.api.exceptions.SkuDuplicadoException;
+import com.venta.sistema_pantallas.business.data.entities.catalogo.ModeloCompatible;
+import com.venta.sistema_pantallas.business.data.entities.catalogo.ProductoCompatibilidad;
+import com.venta.sistema_pantallas.business.data.entities.catalogo.ProductoCompatibilidadId;
+import com.venta.sistema_pantallas.business.data.entities.catalogo.ProductoPantalla;
+import com.venta.sistema_pantallas.business.data.repositories.catalogo.ModeloCompatibleRepository;
 import com.venta.sistema_pantallas.business.data.repositories.catalogo.ProductoCompatibilidadRepository;
 import com.venta.sistema_pantallas.business.data.repositories.catalogo.ProductoPantallaRepository;
 import com.venta.sistema_pantallas.business.domain.mappers.catalogo.ProductoPantallaMapper;
-import com.venta.sistema_pantallas.business.data.entities.catalogo.ProductoPantalla;
 import com.venta.sistema_pantallas.business.domain.services.auditoria.BitacoraService;
 import com.venta.sistema_pantallas.business.domain.services.catalogo.ProductoPantallaService;
 import com.venta.sistema_pantallas.security.UsuarioActualService;
@@ -15,8 +22,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
-import com.venta.sistema_pantallas.business.api.exceptions.ProductoPantallaNoEncontradoException;
-import com.venta.sistema_pantallas.business.api.exceptions.SkuDuplicadoException;
 
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -24,8 +29,10 @@ import lombok.extern.slf4j.Slf4j;
 
 
 import java.math.BigDecimal;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 
@@ -37,6 +44,7 @@ public class ProductoPantallaServiceImpl implements ProductoPantallaService {
     private final ProductoPantallaRepository productoPantallaRepository;
     private final ProductoPantallaMapper productoPantallaMapper;
     private final ProductoCompatibilidadRepository compatibilidadRepository;
+    private final ModeloCompatibleRepository modeloCompatibleRepository;
     private final BitacoraService bitacoraService;
     private final UsuarioActualService usuarioActualService;
 
@@ -56,6 +64,10 @@ public class ProductoPantallaServiceImpl implements ProductoPantallaService {
 
         // Guardar el producto en la base de datos
         ProductoPantalla productoGuardado = productoPantallaRepository.save(producto);
+
+        if (request.getModelosIds() != null && !request.getModelosIds().isEmpty()) {
+            sincronizarCompatibilidades(productoGuardado, request.getModelosIds(), false);
+        }
 
         log.info("Producto registrado con ID {}", productoGuardado.getIdProducto());
 
@@ -102,6 +114,10 @@ public class ProductoPantallaServiceImpl implements ProductoPantallaService {
         }
 
         ProductoPantalla productoActualizado = productoPantallaRepository.save(producto);
+
+        if (request.getModelosIds() != null) {
+            sincronizarCompatibilidades(productoActualizado, request.getModelosIds(), true);
+        }
 
         log.info("Producto actualizado con ID {}", id);
 
@@ -153,5 +169,23 @@ public class ProductoPantallaServiceImpl implements ProductoPantallaService {
                 p.getIdProducto(), p.getSku(), p.getMarca(), p.getNombreBase(), p.getCalidad(),
                 p.isTieneMarco(), p.getPrecioVenta(), p.getStockDisponible(), p.getStockCondicion(),
                 modelosPorProducto.getOrDefault(p.getIdProducto(), List.of())));
+    }
+
+    private void sincronizarCompatibilidades(ProductoPantalla producto, List<Long> modelosIds, boolean reemplazar) {
+        if (reemplazar) {
+            compatibilidadRepository.deleteByProductoIdProducto(producto.getIdProducto());
+            compatibilidadRepository.flush();
+        }
+        Set<Long> idsUnicos = new LinkedHashSet<>(modelosIds);
+        for (Long idModelo : idsUnicos) {
+            ModeloCompatible modelo = modeloCompatibleRepository.findById(idModelo)
+                    .orElseThrow(() -> new ModeloNoEncontradoException(idModelo));
+            ProductoCompatibilidadId pcId = new ProductoCompatibilidadId(producto.getIdProducto(), idModelo);
+            compatibilidadRepository.save(ProductoCompatibilidad.builder()
+                    .id(pcId)
+                    .producto(producto)
+                    .modelo(modelo)
+                    .build());
+        }
     }
 }

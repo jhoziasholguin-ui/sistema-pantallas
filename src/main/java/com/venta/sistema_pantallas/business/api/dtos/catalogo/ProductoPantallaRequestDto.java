@@ -3,6 +3,7 @@ import com.venta.sistema_pantallas.business.data.entities.enums.CalidadPantalla;
 import jakarta.validation.constraints.*;
 import lombok.*;
 import java.math.BigDecimal;
+import java.util.List;
 
 @NoArgsConstructor
 @AllArgsConstructor
@@ -32,5 +33,6 @@ public class ProductoPantallaRequestDto {
     @Digits(integer = 8, fraction = 2, message = "El precio admite hasta 8 dígitos enteros y 2 decimales")
     private BigDecimal precioVenta;
 
-
+    // Opcional: permite asociar o sincronizar modelos compatibles en la misma transacción
+    private List<Long> modelosIds;
 }

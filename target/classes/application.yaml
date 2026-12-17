@@ -16,7 +16,7 @@ spring:
     properties:
       hibernate:
         format_sql: true
-        dialect: org.hibernate.dialect.MariaDBDialect
+        dialect: com.venta.sistema_pantallas.config.MariaDB104Dialect
 
   jackson:
     deserialization:

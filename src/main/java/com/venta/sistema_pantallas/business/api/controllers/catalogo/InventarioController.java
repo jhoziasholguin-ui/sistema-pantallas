@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -19,6 +20,7 @@ public class InventarioController {
     private final InventarioService inventarioService;
     private final CuarentenaService cuarentenaService;
 
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'ALMACENERO', 'VENDEDOR')")
     @GetMapping("/productos/{idProducto}/movimientos")
     public ResponseEntity<Page<MovimientoInventarioResponseDto>> movimientos(
             @PathVariable Long idProducto,
@@ -30,6 +32,7 @@ public class InventarioController {
         return ResponseEntity.ok(inventarioService.listarMovimientos(idProducto, pagina, tamanio));
     }
 
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'ALMACENERO')")
     @PostMapping("/cuarentena/ingreso")
     public ResponseEntity<Void> ingresarCuarentena(
             @Valid @RequestBody CuarentenaIngresoRequestDto request) {
@@ -37,6 +40,7 @@ public class InventarioController {
         return ResponseEntity.noContent().build();
     }
 
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'ALMACENERO')")
     @PostMapping("/cuarentena/salida")
     public ResponseEntity<Void> sacarCuarentena(
             @Valid @RequestBody CuarentenaSalidaRequestDto request) {

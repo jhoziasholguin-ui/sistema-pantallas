@@ -57,7 +57,8 @@ public class InventarioServiceImpl implements InventarioService {
             throw new IllegalArgumentException("Un movimiento necesita origen o destino");
         }
         ProductoPantalla producto = bloquearProducto(idProducto);
-        aplicarMovimiento(producto, cantidad, origen, destino, tipo, null, referencia, motivo);
+        aplicarMovimiento(producto, cantidad, origen, destino, tipo,
+                producto.getCostoPromedioCompra(), referencia, motivo);
     }
 
     // ---------- métodos privados ----------
@@ -156,7 +157,7 @@ public class InventarioServiceImpl implements InventarioService {
         aplicarMovimiento(producto, Math.abs(diferencia),
                 diferencia < 0 ? tipo : null,   // faltante: sale de ese stock
                 diferencia > 0 ? tipo : null,   // sobrante: entra a ese stock
-                TipoMovimiento.AJUSTE_INVENTARIO, null, referencia, motivo);
+                TipoMovimiento.AJUSTE_INVENTARIO, producto.getCostoPromedioCompra(), referencia, motivo);
     }
     @Override
     @Transactional(readOnly = true)

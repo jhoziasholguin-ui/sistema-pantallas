@@ -17,6 +17,7 @@ public class CuentaPorCobrarResponseDto {
     private Long idVenta;
     private String numeroComprobante;
     private Long idCliente;
+    private String nombreCliente;
     private BigDecimal montoOriginal;
     private BigDecimal saldoPendiente;
     private LocalDate fechaVencimiento;

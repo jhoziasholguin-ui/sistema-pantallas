@@ -16,6 +16,7 @@ import com.venta.sistema_pantallas.business.data.repositories.comercial.PagoRepo
 import com.venta.sistema_pantallas.business.data.repositories.comercial.TurnoCajaRepository;
 import com.venta.sistema_pantallas.business.data.repositories.seguridad.UsuarioRepository;
 import com.venta.sistema_pantallas.business.domain.mappers.comercial.TurnoCajaMapper;
+import com.venta.sistema_pantallas.business.domain.services.auditoria.BitacoraService;
 import com.venta.sistema_pantallas.business.domain.services.comercial.TurnoCajaService;
 import com.venta.sistema_pantallas.business.domain.utils.PaginacionHelper;
 import com.venta.sistema_pantallas.security.UsuarioActualService;
@@ -23,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +47,7 @@ public class TurnoCajaServiceImpl implements TurnoCajaService {
     private final UsuarioRepository usuarioRepository;
     private final TurnoCajaMapper turnoCajaMapper;
     private final UsuarioActualService usuarioActualService;
+    private final BitacoraService bitacoraService;
 
     @Override
     @Transactional
@@ -107,6 +110,11 @@ public class TurnoCajaServiceImpl implements TurnoCajaService {
             throw new ConflictoNegocioException("El turno de caja #" + idTurno + " ya se encuentra cerrado.");
         }
 
+        Long idUsuarioActual = usuarioActualService.obtenerIdUsuario();
+        if (!turno.getUsuario().getIdUsuario().equals(idUsuarioActual) && !usuarioActualService.esAdministrador()) {
+            throw new AccessDeniedException("Solo el usuario dueño del turno o un ADMINISTRADOR puede cerrarlo.");
+        }
+
         ResumenPagos resumen = calcularResumenPagos(turno);
         BigDecimal efectivoTeorico = turno.getMontoApertura()
                 .add(resumen.efectivoIngresos)
@@ -133,6 +141,18 @@ public class TurnoCajaServiceImpl implements TurnoCajaService {
         turno.setEstado(EstadoTurnoCaja.CERRADO);
 
         TurnoCaja cerrado = turnoCajaRepository.save(turno);
+
+        if (diferencia.compareTo(BigDecimal.ZERO) != 0) {
+            bitacoraService.registrar(
+                    idUsuarioActual,
+                    "CAJA",
+                    "DESCUADRE_CIERRE_CAJA",
+                    "turnoId=" + idTurno + ", efectivoTeorico=" + efectivoTeorico,
+                    "efectivoFisicoDeclarado=" + fisicoDeclarado + ", diferencia=" + diferencia,
+                    observacion
+            );
+        }
+
         log.info("Turno de caja #{} cerrado - Teórico: {}, Físico: {}, Diferencia: {}",
                 idTurno, efectivoTeorico, fisicoDeclarado, diferencia);
 

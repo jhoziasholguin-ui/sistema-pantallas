@@ -2,9 +2,14 @@ package com.venta.sistema_pantallas.business.api.dtos.comercial;
 
 import com.venta.sistema_pantallas.business.data.entities.enums.TipoCliente;
 import com.venta.sistema_pantallas.business.data.entities.enums.TipoPersoneria;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.*;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Getter
 @Setter
@@ -41,4 +46,11 @@ public class ClienteRequestDto {
 
     @Size(max = 120, message = "El nombre comercial del taller no puede superar los 120 caracteres")
     private String nombreComercialTaller;
+
+    // Opcional para ClientePunto: permite aprobar línea de crédito 1:1 en la misma transacción
+    @DecimalMin(value = "0.01", message = "El monto máximo de crédito debe ser mayor a cero")
+    @Digits(integer = 8, fraction = 2, message = "Formato de monto máximo de crédito inválido")
+    private BigDecimal montoMaximoCredito;
+
+    private LocalDate fechaAprobacionCredito;
 }

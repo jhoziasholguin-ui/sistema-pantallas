@@ -15,6 +15,9 @@ public interface ProductoPantallaMapper {
     @Mapping(target = "idProducto", ignore = true)
     @Mapping(target = "stockDisponible", constant = "0")
     @Mapping(target = "stockCondicion", constant = "0")
+    @Mapping(target = "stockCuarentena", constant = "0")
+    @Mapping(target = "estado", ignore = true)
+    @Mapping(target = "costoPromedioCompra", ignore = true)
     ProductoPantalla toEntity(ProductoPantallaRequestDto request);
 
     ProductoPantallaResponseDto toResponseDto(ProductoPantalla producto);
@@ -26,6 +29,9 @@ public interface ProductoPantallaMapper {
     @Mapping(target = "idProducto", ignore = true)
     @Mapping(target = "stockDisponible", ignore = true)
     @Mapping(target = "stockCondicion", ignore = true)
+    @Mapping(target = "stockCuarentena", ignore = true)
+    @Mapping(target = "estado", ignore = true)
+    @Mapping(target = "costoPromedioCompra", ignore = true)
     void updateEntity(
             ProductoPantallaRequestDto request,
             @MappingTarget ProductoPantalla producto

@@ -8,22 +8,30 @@ import com.venta.sistema_pantallas.business.api.exceptions.ReglaNegocioException
 import com.venta.sistema_pantallas.business.data.entities.comercial.Cliente;
 import com.venta.sistema_pantallas.business.data.entities.comercial.ClienteFinal;
 import com.venta.sistema_pantallas.business.data.entities.comercial.ClientePunto;
+import com.venta.sistema_pantallas.business.data.entities.comercial.LineaCredito;
+import com.venta.sistema_pantallas.business.data.entities.enums.EstadoLineaCredito;
 import com.venta.sistema_pantallas.business.data.entities.enums.TipoCliente;
 import com.venta.sistema_pantallas.business.data.entities.enums.TipoPersoneria;
 import com.venta.sistema_pantallas.business.data.repositories.comercial.ClienteFinalRepository;
 import com.venta.sistema_pantallas.business.data.repositories.comercial.ClientePuntoRepository;
 import com.venta.sistema_pantallas.business.data.repositories.comercial.ClienteRepository;
+import com.venta.sistema_pantallas.business.data.repositories.comercial.LineaCreditoRepository;
 import com.venta.sistema_pantallas.business.domain.mappers.comercial.ClienteMapper;
 import com.venta.sistema_pantallas.business.domain.services.comercial.ClienteService;
 import com.venta.sistema_pantallas.business.domain.utils.PaginacionHelper;
+import com.venta.sistema_pantallas.security.UsuarioActualService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.Hibernate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -39,12 +47,17 @@ public class ClienteServiceImpl implements ClienteService {
     private final ClienteRepository clienteRepository;
     private final ClienteFinalRepository clienteFinalRepository;
     private final ClientePuntoRepository clientePuntoRepository;
+    private final LineaCreditoRepository lineaCreditoRepository;
     private final ClienteMapper clienteMapper;
+    private final UsuarioActualService usuarioActualService;
 
     @Override
     @Transactional
     public ClienteResponseDto crear(ClienteRequestDto dto) {
         normalizarCampos(dto);
+        if (dto.getMontoMaximoCredito() != null && !usuarioActualService.esAdministrador()) {
+            throw new AccessDeniedException("Solo un ADMINISTRADOR puede aprobar una línea de crédito inicial.");
+        }
         Cliente cliente;
 
         if (dto.getTipoCliente() == TipoCliente.FINAL) {
@@ -56,6 +69,27 @@ public class ClienteServiceImpl implements ClienteService {
         }
 
         Cliente clienteGuardado = clienteRepository.save(cliente);
+
+        if (dto.getMontoMaximoCredito() != null) {
+            if (dto.getTipoCliente() != TipoCliente.PUNTO) {
+                throw new ReglaNegocioException(
+                        "Solo los clientes de tipo PUNTO pueden tener una línea de crédito.");
+            }
+            ClientePunto clientePunto = (ClientePunto) clienteGuardado;
+            LineaCredito linea = LineaCredito.builder()
+                    .clientePunto(clientePunto)
+                    .montoMaximo(dto.getMontoMaximoCredito().setScale(2, RoundingMode.HALF_UP))
+                    .saldoUtilizado(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP))
+                    .estado(EstadoLineaCredito.ACTIVA)
+                    .fechaAprobacion(dto.getFechaAprobacionCredito() != null
+                            ? dto.getFechaAprobacionCredito()
+                            : LocalDate.now())
+                    .build();
+            lineaCreditoRepository.save(linea);
+            log.info("Línea de crédito inicial aprobada por {} para ClientePunto ID {}",
+                    linea.getMontoMaximo(), clientePunto.getIdCliente());
+        }
+
         log.info("Cliente {} registrado con ID {}", dto.getTipoCliente(), clienteGuardado.getIdCliente());
 
         return clienteMapper.toResponseDto(clienteGuardado);
@@ -193,6 +227,22 @@ public class ClienteServiceImpl implements ClienteService {
         dto.setRuc(trimToNull(dto.getRuc()));
         dto.setRazonSocial(trimToNull(dto.getRazonSocial()));
         dto.setNombreComercialTaller(trimToNull(dto.getNombreComercialTaller()));
+
+        if (dto.getTipoCliente() == TipoCliente.FINAL) {
+            dto.setTipoPersoneria(null);
+            dto.setRuc(null);
+            dto.setRazonSocial(null);
+            dto.setNombreComercialTaller(null);
+        } else if (dto.getTipoCliente() == TipoCliente.PUNTO) {
+            if (dto.getTipoPersoneria() == TipoPersoneria.JURIDICA) {
+                dto.setDni(null);
+                dto.setNombres(null);
+                dto.setApellidos(null);
+            } else if (dto.getTipoPersoneria() == TipoPersoneria.NATURAL) {
+                dto.setRuc(null);
+                dto.setRazonSocial(null);
+            }
+        }
     }
 
     private String trimToNull(String valor) {
@@ -206,6 +256,9 @@ public class ClienteServiceImpl implements ClienteService {
     private void validarClienteFinal(ClienteRequestDto dto, Long idActual) {
         if (dto.getDni() == null) {
             throw new ReglaNegocioException("El DNI es obligatorio para un cliente FINAL.");
+        }
+        if (!dto.getDni().matches("\\d{8}")) {
+            throw new ReglaNegocioException("El DNI debe contener exactamente 8 dígitos numéricos.");
         }
         if (dto.getNombres() == null) {
             throw new ReglaNegocioException("Los nombres son obligatorios para un cliente FINAL.");
@@ -229,12 +282,18 @@ public class ClienteServiceImpl implements ClienteService {
             if (dto.getDni() == null) {
                 throw new ReglaNegocioException("El DNI es obligatorio para un cliente PUNTO con personería NATURAL.");
             }
+            if (!dto.getDni().matches("\\d{8}")) {
+                throw new ReglaNegocioException("El DNI debe contener exactamente 8 dígitos numéricos.");
+            }
             if (dto.getNombres() == null || dto.getApellidos() == null) {
                 throw new ReglaNegocioException("Los nombres y apellidos son obligatorios para un cliente PUNTO con personería NATURAL.");
             }
         } else if (dto.getTipoPersoneria() == TipoPersoneria.JURIDICA) {
             if (dto.getRuc() == null) {
                 throw new ReglaNegocioException("El RUC es obligatorio para un cliente PUNTO con personería JURIDICA.");
+            }
+            if (!dto.getRuc().matches("\\d{11}")) {
+                throw new ReglaNegocioException("El RUC debe contener exactamente 11 dígitos numéricos.");
             }
             if (dto.getRazonSocial() == null) {
                 throw new ReglaNegocioException("La razón social es obligatoria para un cliente PUNTO con personería JURIDICA.");

@@ -38,7 +38,7 @@ public class ProductoPantallaController {
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'ALMACENERO', 'VENDEDOR')")
     @GetMapping("/buscar")
     public ResponseEntity<Page<ProductoFichaResponseDto>> buscar(
-            @RequestParam String texto,
+            @RequestParam(defaultValue = "") String texto,
             @RequestParam(defaultValue = "true") boolean estado,
             @RequestParam(defaultValue = "0") int pagina,
             @RequestParam(defaultValue = "10") int tamanio,

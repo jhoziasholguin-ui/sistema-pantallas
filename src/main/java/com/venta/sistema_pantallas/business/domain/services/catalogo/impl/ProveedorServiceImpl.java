@@ -36,10 +36,10 @@ public class ProveedorServiceImpl implements ProveedorService {
 
         Proveedor proveedor = Proveedor.builder()
                 .razonSocial(request.razonSocial().trim())
-                .ruc(request.ruc())
-                .telefono(request.telefono())
-                .direccion(request.direccion())
-                .correo(request.correo())
+                .ruc(request.ruc().trim())
+                .telefono(trimToNull(request.telefono()))
+                .direccion(trimToNull(request.direccion()))
+                .correo(trimToNull(request.correo()))
                 .build();
 
         Proveedor guardado = proveedorRepository.save(proveedor);
@@ -73,10 +73,10 @@ public class ProveedorServiceImpl implements ProveedorService {
         }
 
         proveedor.setRazonSocial(request.razonSocial().trim());
-        proveedor.setRuc(request.ruc());
-        proveedor.setTelefono(request.telefono());
-        proveedor.setDireccion(request.direccion());
-        proveedor.setCorreo(request.correo());
+        proveedor.setRuc(request.ruc().trim());
+        proveedor.setTelefono(trimToNull(request.telefono()));
+        proveedor.setDireccion(trimToNull(request.direccion()));
+        proveedor.setCorreo(trimToNull(request.correo()));
 
         Proveedor actualizado = proveedorRepository.save(proveedor);
         log.info("Proveedor actualizado con ID {}", id);
@@ -132,6 +132,12 @@ public class ProveedorServiceImpl implements ProveedorService {
     private Proveedor obtenerOLanzar(Long id) {
         return proveedorRepository.findById(id)
                 .orElseThrow(() -> new ProveedorNoEncontradoException(id));
+    }
+
+    private String trimToNull(String valor) {
+        if (valor == null) return null;
+        String limpio = valor.trim();
+        return limpio.isEmpty() ? null : limpio;
     }
 
     private Pageable crearPageable(int pagina, int tamanio, String ordenarPor, String direccion) {

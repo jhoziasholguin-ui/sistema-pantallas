@@ -26,4 +26,5 @@ public interface ProductoCompatibilidadRepository extends
            """)
     List<ProductoCompatibilidad> buscarPorProductos(@Param("ids") Collection<Long> ids);
 
+    void deleteByProductoIdProducto(Long idProducto);
 }

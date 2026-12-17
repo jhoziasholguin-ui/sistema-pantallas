@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -71,12 +72,18 @@ public class GlobalExceptionHandler {
         return construirRespuesta(HttpStatus.UNAUTHORIZED, "Credenciales inválidas", request, null);
     }
 
+    @ExceptionHandler(DisabledException.class)
+    public ResponseEntity<ApiErrorDto> manejarUsuarioInactivo(
+            DisabledException ex, HttpServletRequest request) {
+        return construirRespuesta(HttpStatus.FORBIDDEN, "El usuario se encuentra inactivo", request, null);
+    }
+
     @ExceptionHandler(
             DataIntegrityViolationException.class
     )
     public ResponseEntity<ApiErrorDto> manejarViolacionRestriccionDatos(
             DataIntegrityViolationException ex, HttpServletRequest request) {
-        return construirRespuesta(HttpStatus.FORBIDDEN, "\"La operación viola una restricción de datos (registro duplicado o en uso)", request, null);
+        return construirRespuesta(HttpStatus.CONFLICT, "La operación viola una restricción de datos (registro duplicado o en uso)", request, null);
     }
 
     // ---------- 400: la petición está mal hecha ----------

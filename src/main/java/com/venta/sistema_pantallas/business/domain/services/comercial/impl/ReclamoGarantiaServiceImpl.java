@@ -4,7 +4,6 @@ import com.venta.sistema_pantallas.business.api.dtos.comercial.ReclamoGarantiaRe
 import com.venta.sistema_pantallas.business.api.dtos.comercial.ReclamoGarantiaResponseDto;
 import com.venta.sistema_pantallas.business.api.exceptions.RecursoNoEncontradoException;
 import com.venta.sistema_pantallas.business.api.exceptions.ReglaNegocioException;
-import com.venta.sistema_pantallas.business.data.entities.catalogo.MovimientoInventario;
 import com.venta.sistema_pantallas.business.data.entities.catalogo.ProductoPantalla;
 import com.venta.sistema_pantallas.business.data.entities.comercial.ReclamoGarantia;
 import com.venta.sistema_pantallas.business.data.entities.comercial.Venta;
@@ -13,13 +12,13 @@ import com.venta.sistema_pantallas.business.data.entities.enums.ResolucionGarant
 import com.venta.sistema_pantallas.business.data.entities.enums.TipoMovimiento;
 import com.venta.sistema_pantallas.business.data.entities.enums.TipoStock;
 import com.venta.sistema_pantallas.business.data.entities.seguridad.Usuario;
-import com.venta.sistema_pantallas.business.data.repositories.catalogo.MovimientoInventarioRepository;
 import com.venta.sistema_pantallas.business.data.repositories.catalogo.ProductoPantallaRepository;
 import com.venta.sistema_pantallas.business.data.repositories.comercial.ReclamoGarantiaRepository;
 import com.venta.sistema_pantallas.business.data.repositories.comercial.VentaRepository;
 import com.venta.sistema_pantallas.business.data.repositories.seguridad.UsuarioRepository;
 import com.venta.sistema_pantallas.business.domain.mappers.comercial.ReclamoGarantiaMapper;
-import com.venta.sistema_pantallas.business.domain.services.auditoria.BitacoraAuditoriaService;
+import com.venta.sistema_pantallas.business.domain.services.auditoria.BitacoraService;
+import com.venta.sistema_pantallas.business.domain.services.catalogo.InventarioService;
 import com.venta.sistema_pantallas.business.domain.services.comercial.ReclamoGarantiaService;
 import com.venta.sistema_pantallas.business.domain.utils.PaginacionHelper;
 import com.venta.sistema_pantallas.security.UsuarioActualService;
@@ -48,8 +47,8 @@ public class ReclamoGarantiaServiceImpl implements ReclamoGarantiaService {
     private final VentaRepository ventaRepository;
     private final ProductoPantallaRepository productoPantallaRepository;
     private final UsuarioRepository usuarioRepository;
-    private final MovimientoInventarioRepository movimientoInventarioRepository;
-    private final BitacoraAuditoriaService bitacoraAuditoriaService;
+    private final InventarioService inventarioService;
+    private final BitacoraService bitacoraService;
     private final ReclamoGarantiaMapper reclamoGarantiaMapper;
     private final UsuarioActualService usuarioActualService;
 
@@ -119,10 +118,9 @@ public class ReclamoGarantiaServiceImpl implements ReclamoGarantiaService {
             }
         }
 
-        ProductoPantalla producto = productoPantallaRepository.buscarParaActualizar(request.getIdProducto())
+        ProductoPantalla producto = productoPantallaRepository.findById(request.getIdProducto())
                 .orElseThrow(() -> new RecursoNoEncontradoException(
                         "No se encontró el producto con ID: " + request.getIdProducto()));
-
 
         ReclamoGarantia garantia = ReclamoGarantia.builder()
                 .venta(venta)
@@ -136,58 +134,37 @@ public class ReclamoGarantiaServiceImpl implements ReclamoGarantiaService {
                 .autorizacionExcepcionAdmin(excepcionAdmin)
                 .build();
 
-        if (request.getResolucion() == ResolucionGarantia.CAMBIO_UNIDAD
-                || request.getResolucion() == ResolucionGarantia.NOTA_CREDITO) {
-            // Unidad defectuosa ingresa a cuarentena
-            producto.setStockCuarentena(producto.getStockCuarentena() + 1);
-
-            if (request.getResolucion() == ResolucionGarantia.CAMBIO_UNIDAD) {
-                if (producto.getStockDisponible() < 1) {
-                    throw new ReglaNegocioException(
-                            "No hay stock disponible del producto SKU " + producto.getSku()
-                                    + " para realizar el cambio de unidad.");
-                }
-                producto.setStockDisponible(producto.getStockDisponible() - 1);
-            }
-            productoPantallaRepository.save(producto);
-        }
-
         ReclamoGarantia guardada = reclamoGarantiaRepository.save(garantia);
         String referencia = "RMA-" + guardada.getIdGarantia();
 
         if (request.getResolucion() == ResolucionGarantia.CAMBIO_UNIDAD
                 || request.getResolucion() == ResolucionGarantia.NOTA_CREDITO) {
-            movimientoInventarioRepository.save(MovimientoInventario.builder()
-                    .producto(producto)
-                    .usuario(usuario)
-                    .tipoMovimiento(TipoMovimiento.INGRESO_CUARENTENA)
-                    .cantidad(1)
-                    .costoUnitario(producto.getCostoPromedioCompra())
-                    .stockOrigen(null)
-                    .stockDestino(TipoStock.CUARENTENA)
-                    .referencia(referencia)
-                    .motivo("Garantía #" + guardada.getIdGarantia() + " - " + guardada.getMotivoFalla())
-                    .fechaMovimiento(LocalDateTime.now())
-                    .build());
+            // Unidad defectuosa ingresa a cuarentena vía InventarioService
+            inventarioService.moverStock(
+                    producto.getIdProducto(),
+                    1,
+                    null,
+                    TipoStock.CUARENTENA,
+                    TipoMovimiento.INGRESO_CUARENTENA,
+                    referencia,
+                    "Garantía #" + guardada.getIdGarantia() + " - " + guardada.getMotivoFalla()
+            );
 
             if (request.getResolucion() == ResolucionGarantia.CAMBIO_UNIDAD) {
-                movimientoInventarioRepository.save(MovimientoInventario.builder()
-                        .producto(producto)
-                        .usuario(usuario)
-                        .tipoMovimiento(TipoMovimiento.SALIDA_GARANTIA)
-                        .cantidad(1)
-                        .costoUnitario(producto.getCostoPromedioCompra())
-                        .stockOrigen(TipoStock.DISPONIBLE)
-                        .stockDestino(null)
-                        .referencia(referencia)
-                        .motivo("Cambio de unidad por garantía #" + guardada.getIdGarantia())
-                        .fechaMovimiento(LocalDateTime.now())
-                        .build());
+                inventarioService.moverStock(
+                        producto.getIdProducto(),
+                        1,
+                        TipoStock.DISPONIBLE,
+                        null,
+                        TipoMovimiento.SALIDA_GARANTIA,
+                        referencia,
+                        "Cambio de unidad por garantía #" + guardada.getIdGarantia()
+                );
             }
         }
 
-        bitacoraAuditoriaService.registrarEvento(
-                usuario,
+        bitacoraService.registrar(
+                usuario.getIdUsuario(),
                 "GARANTIAS",
                 excepcionAdmin ? "GARANTIA_EXCEPCION_ADMIN" : "REGISTRO_GARANTIA",
                 "venta=" + venta.getNumeroComprobante() + ", sku=" + producto.getSku(),

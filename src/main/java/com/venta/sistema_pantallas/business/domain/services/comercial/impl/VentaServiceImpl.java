@@ -8,18 +8,18 @@ import com.venta.sistema_pantallas.business.api.exceptions.ClienteNoEncontradoEx
 import com.venta.sistema_pantallas.business.api.exceptions.ConflictoNegocioException;
 import com.venta.sistema_pantallas.business.api.exceptions.RecursoNoEncontradoException;
 import com.venta.sistema_pantallas.business.api.exceptions.ReglaNegocioException;
-import com.venta.sistema_pantallas.business.data.entities.catalogo.MovimientoInventario;
 import com.venta.sistema_pantallas.business.data.entities.catalogo.ProductoPantalla;
 import com.venta.sistema_pantallas.business.data.entities.catalogo.ServicioInstalacion;
 import com.venta.sistema_pantallas.business.data.entities.comercial.*;
 import com.venta.sistema_pantallas.business.data.entities.enums.*;
 import com.venta.sistema_pantallas.business.data.entities.seguridad.Usuario;
-import com.venta.sistema_pantallas.business.data.repositories.catalogo.MovimientoInventarioRepository;
 import com.venta.sistema_pantallas.business.data.repositories.catalogo.ProductoPantallaRepository;
 import com.venta.sistema_pantallas.business.data.repositories.catalogo.ServicioInstalacionRepository;
 import com.venta.sistema_pantallas.business.data.repositories.comercial.*;
 import com.venta.sistema_pantallas.business.data.repositories.seguridad.UsuarioRepository;
 import com.venta.sistema_pantallas.business.domain.mappers.comercial.VentaMapper;
+import com.venta.sistema_pantallas.business.domain.services.auditoria.BitacoraService;
+import com.venta.sistema_pantallas.business.domain.services.catalogo.InventarioService;
 import com.venta.sistema_pantallas.business.domain.services.comercial.VentaService;
 import com.venta.sistema_pantallas.business.domain.utils.PaginacionHelper;
 import com.venta.sistema_pantallas.security.UsuarioActualService;
@@ -55,7 +55,8 @@ public class VentaServiceImpl implements VentaService {
     private final LineaCreditoRepository lineaCreditoRepository;
     private final CuentaPorCobrarRepository cuentaPorCobrarRepository;
     private final PagoRepository pagoRepository;
-    private final MovimientoInventarioRepository movimientoInventarioRepository;
+    private final InventarioService inventarioService;
+    private final BitacoraService bitacoraService;
     private final VentaMapper ventaMapper;
     private final UsuarioActualService usuarioActualService;
 
@@ -110,28 +111,16 @@ public class VentaServiceImpl implements VentaService {
             DetalleVenta detalle;
             ProductoPantalla producto;
             if (tieneProducto) {
-                producto = productoPantallaRepository.buscarParaActualizar(item.getIdProducto())
+                producto = productoPantallaRepository.findById(item.getIdProducto())
                         .orElseThrow(() -> new RecursoNoEncontradoException(
                                 "No se encontró el producto con ID: " + item.getIdProducto()));
                 if (!producto.isEstado()) {
                     throw new ReglaNegocioException("El producto SKU " + producto.getSku() + " se encuentra inactivo.");
                 }
-                if (producto.getStockDisponible() < item.getCantidad()) {
-                    throw new ReglaNegocioException(
-                            "Stock insuficiente para el producto SKU " + producto.getSku()
-                                    + ". Disponible: " + producto.getStockDisponible()
-                                    + ", solicitado: " + item.getCantidad());
-                }
 
                 BigDecimal precio = producto.getPrecioVenta().setScale(2, RoundingMode.HALF_UP);
-
-
-
                 BigDecimal subtotal = precio.multiply(BigDecimal.valueOf(item.getCantidad()))
                         .setScale(2, RoundingMode.HALF_UP);
-
-                producto.setStockDisponible(producto.getStockDisponible() - item.getCantidad());
-                productoPantallaRepository.save(producto);
 
                 detalle = DetalleVenta.builder()
                         .venta(venta)
@@ -266,22 +255,18 @@ public class VentaServiceImpl implements VentaService {
             ventaGuardada.setCuentaPorCobrar(cxcGuardada);
         }
 
-        // Registrar Kardex para todos los ítems de producto
+        // Descontar stock y registrar Kardex atómicamente vía InventarioService
         for (DetalleVenta detalle : ventaGuardada.getDetalles()) {
             if (detalle.getProducto() != null) {
-                MovimientoInventario mov = MovimientoInventario.builder()
-                        .producto(detalle.getProducto())
-                        .usuario(usuario)
-                        .tipoMovimiento(TipoMovimiento.VENTA)
-                        .cantidad(detalle.getCantidad())
-                        .costoUnitario(detalle.getProducto().getCostoPromedioCompra())
-                        .stockOrigen(TipoStock.DISPONIBLE)
-                        .stockDestino(null)
-                        .referencia(ventaGuardada.getNumeroComprobante())
-                        .motivo("Venta #" + ventaGuardada.getIdVenta() + " (" + ventaGuardada.getCondicionPago() + ")")
-                        .fechaMovimiento(LocalDateTime.now())
-                        .build();
-                movimientoInventarioRepository.save(mov);
+                inventarioService.moverStock(
+                        detalle.getProducto().getIdProducto(),
+                        detalle.getCantidad(),
+                        TipoStock.DISPONIBLE,
+                        null,
+                        TipoMovimiento.VENTA,
+                        ventaGuardada.getNumeroComprobante(),
+                        "Venta #" + ventaGuardada.getIdVenta() + " (" + ventaGuardada.getCondicionPago() + ")"
+                );
             }
         }
 
@@ -369,31 +354,29 @@ public class VentaServiceImpl implements VentaService {
 
         for (DetalleVenta detalle : venta.getDetalles()) {
             if (detalle.getProducto() != null) {
-                ProductoPantalla producto = productoPantallaRepository.buscarParaActualizar(detalle.getProducto().getIdProducto())
-                        .orElseThrow(() -> new RecursoNoEncontradoException(
-                                "No se encontró el producto con ID: " + detalle.getProducto().getIdProducto()));
-
-                producto.setStockDisponible(producto.getStockDisponible() + detalle.getCantidad());
-                productoPantallaRepository.save(producto);
-
-                MovimientoInventario reversion = MovimientoInventario.builder()
-                        .producto(producto)
-                        .usuario(usuario)
-                        .tipoMovimiento(TipoMovimiento.AJUSTE_INVENTARIO)
-                        .cantidad(detalle.getCantidad())
-                        .costoUnitario(producto.getCostoPromedioCompra())
-                        .stockOrigen(null)
-                        .stockDestino(TipoStock.DISPONIBLE)
-                        .referencia(venta.getNumeroComprobante())
-                        .motivo(motivoFinal)
-                        .fechaMovimiento(LocalDateTime.now())
-                        .build();
-                movimientoInventarioRepository.save(reversion);
+                inventarioService.moverStock(
+                        detalle.getProducto().getIdProducto(),
+                        detalle.getCantidad(),
+                        null,
+                        TipoStock.DISPONIBLE,
+                        TipoMovimiento.AJUSTE_INVENTARIO,
+                        venta.getNumeroComprobante(),
+                        motivoFinal
+                );
             }
         }
 
         venta.setEstado(EstadoVenta.ANULADA);
         Venta anulada = ventaRepository.save(venta);
+
+        bitacoraService.registrar(
+                usuario.getIdUsuario(),
+                "VENTAS",
+                "ANULACION_VENTA",
+                "venta=" + venta.getNumeroComprobante() + ", estado=EMITIDA, total=" + venta.getTotalVenta(),
+                "estado=ANULADA",
+                motivoFinal
+        );
 
         log.info("Venta #{} anulada por usuario {}", idVenta, usuario.getUsername());
         return ventaMapper.toResponseDto(anulada);

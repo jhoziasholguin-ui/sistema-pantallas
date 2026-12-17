@@ -5,16 +5,15 @@ import com.venta.sistema_pantallas.business.api.exceptions.ClienteNoEncontradoEx
 import com.venta.sistema_pantallas.business.api.exceptions.ConflictoNegocioException;
 import com.venta.sistema_pantallas.business.api.exceptions.RecursoNoEncontradoException;
 import com.venta.sistema_pantallas.business.api.exceptions.ReglaNegocioException;
-import com.venta.sistema_pantallas.business.data.entities.catalogo.MovimientoInventario;
 import com.venta.sistema_pantallas.business.data.entities.catalogo.ProductoPantalla;
 import com.venta.sistema_pantallas.business.data.entities.comercial.*;
 import com.venta.sistema_pantallas.business.data.entities.enums.*;
 import com.venta.sistema_pantallas.business.data.entities.seguridad.Usuario;
-import com.venta.sistema_pantallas.business.data.repositories.catalogo.MovimientoInventarioRepository;
 import com.venta.sistema_pantallas.business.data.repositories.catalogo.ProductoPantallaRepository;
 import com.venta.sistema_pantallas.business.data.repositories.comercial.*;
 import com.venta.sistema_pantallas.business.data.repositories.seguridad.UsuarioRepository;
 import com.venta.sistema_pantallas.business.domain.mappers.comercial.SalidaCondicionMapper;
+import com.venta.sistema_pantallas.business.domain.services.catalogo.InventarioService;
 import com.venta.sistema_pantallas.business.domain.services.comercial.SalidaCondicionService;
 import com.venta.sistema_pantallas.business.domain.utils.PaginacionHelper;
 import com.venta.sistema_pantallas.security.UsuarioActualService;
@@ -51,7 +50,7 @@ public class SalidaCondicionServiceImpl implements SalidaCondicionService {
     private final LineaCreditoRepository lineaCreditoRepository;
     private final CuentaPorCobrarRepository cuentaPorCobrarRepository;
     private final PagoRepository pagoRepository;
-    private final MovimientoInventarioRepository movimientoInventarioRepository;
+    private final InventarioService inventarioService;
     private final SalidaCondicionMapper salidaCondicionMapper;
     private final UsuarioActualService usuarioActualService;
 
@@ -131,25 +130,14 @@ public class SalidaCondicionServiceImpl implements SalidaCondicionService {
                         "El producto ID " + item.getIdProducto() + " está repetido en el detalle de la salida.");
             }
 
-            ProductoPantalla producto = productoPantallaRepository.buscarParaActualizar(item.getIdProducto())
+            ProductoPantalla producto = productoPantallaRepository.findById(item.getIdProducto())
                     .orElseThrow(() -> new RecursoNoEncontradoException(
                             "No se encontró el producto con ID: " + item.getIdProducto()));
             if (!producto.isEstado()) {
                 throw new ReglaNegocioException("El producto SKU " + producto.getSku() + " se encuentra inactivo.");
             }
-            if (producto.getStockDisponible() < item.getCantidadEntregada()) {
-                throw new ReglaNegocioException(
-                        "Stock insuficiente para el producto SKU " + producto.getSku()
-                                + ". Disponible: " + producto.getStockDisponible()
-                                + ", solicitado: " + item.getCantidadEntregada());
-            }
 
             BigDecimal precioPactado = producto.getPrecioVenta().setScale(2, RoundingMode.HALF_UP);
-
-
-            producto.setStockDisponible(producto.getStockDisponible() - item.getCantidadEntregada());
-            producto.setStockCondicion(producto.getStockCondicion() + item.getCantidadEntregada());
-            productoPantallaRepository.save(producto);
 
             DetalleSalidaCondicion detalle = DetalleSalidaCondicion.builder()
                     .salidaCondicion(salida)
@@ -182,19 +170,15 @@ public class SalidaCondicionServiceImpl implements SalidaCondicionService {
 
         String referencia = "COND-" + salidaGuardada.getIdSalida();
         for (DetalleSalidaCondicion detalle : salidaGuardada.getDetalles()) {
-            MovimientoInventario mov = MovimientoInventario.builder()
-                    .producto(detalle.getProducto())
-                    .usuario(usuario)
-                    .tipoMovimiento(TipoMovimiento.SALIDA_CONDICION)
-                    .cantidad(detalle.getCantidadEntregada())
-                    .costoUnitario(detalle.getProducto().getCostoPromedioCompra())
-                    .stockOrigen(TipoStock.DISPONIBLE)
-                    .stockDestino(TipoStock.CONDICION)
-                    .referencia(referencia)
-                    .motivo("Salida a condición #" + salidaGuardada.getIdSalida())
-                    .fechaMovimiento(LocalDateTime.now())
-                    .build();
-            movimientoInventarioRepository.save(mov);
+            inventarioService.moverStock(
+                    detalle.getProducto().getIdProducto(),
+                    detalle.getCantidadEntregada(),
+                    TipoStock.DISPONIBLE,
+                    TipoStock.CONDICION,
+                    TipoMovimiento.SALIDA_CONDICION,
+                    referencia,
+                    "Salida a condición #" + salidaGuardada.getIdSalida()
+            );
         }
 
         log.info("Salida a condición #{} registrada para cliente ID {} (límite: {})",
@@ -294,44 +278,25 @@ public class SalidaCondicionServiceImpl implements SalidaCondicionService {
                                 + " sin verificar que el sticker de garantía esté intacto (stickerIntactoVerificado = true).");
             }
 
-            ProductoPantalla producto = productoPantallaRepository.buscarParaActualizar(detalle.getProducto().getIdProducto())
-                    .orElseThrow(() -> new RecursoNoEncontradoException(
-                            "No se encontró el producto con ID: " + detalle.getProducto().getIdProducto()));
-
-            if (producto.getStockCondicion() < detalle.getCantidadEntregada()) {
-                throw new ReglaNegocioException(
-                        "Inconsistencia de stock en condición para SKU " + producto.getSku() + ".");
-            }
-
             if (devuelta > 0) {
-                producto.setStockCondicion(producto.getStockCondicion() - devuelta);
-                producto.setStockDisponible(producto.getStockDisponible() + devuelta);
-
-                MovimientoInventario movDev = MovimientoInventario.builder()
-                        .producto(producto)
-                        .usuario(usuario)
-                        .tipoMovimiento(TipoMovimiento.DEVOLUCION_CONDICION)
-                        .cantidad(devuelta)
-                        .costoUnitario(producto.getCostoPromedioCompra())
-                        .stockOrigen(TipoStock.CONDICION)
-                        .stockDestino(TipoStock.DISPONIBLE)
-                        .referencia(referenciaCondicion)
-                        .motivo("Devolución de salida a condición #" + salida.getIdSalida())
-                        .fechaMovimiento(LocalDateTime.now())
-                        .build();
-                movimientoInventarioRepository.save(movDev);
+                inventarioService.moverStock(
+                        detalle.getProducto().getIdProducto(),
+                        devuelta,
+                        TipoStock.CONDICION,
+                        TipoStock.DISPONIBLE,
+                        TipoMovimiento.DEVOLUCION_CONDICION,
+                        referenciaCondicion,
+                        "Devolución de salida a condición #" + salida.getIdSalida()
+                );
             }
 
             if (vendida > 0) {
-                producto.setStockCondicion(producto.getStockCondicion() - vendida);
                 BigDecimal subtotal = detalle.getPrecioUnitarioPactado()
                         .multiply(BigDecimal.valueOf(vendida))
                         .setScale(2, RoundingMode.HALF_UP);
                 totalVenta = totalVenta.add(subtotal);
                 detallesVendidos.add(detalle);
             }
-
-            productoPantallaRepository.save(producto);
 
             detalle.setCantidadVendida(vendida);
             detalle.setCantidadDevuelta(devuelta);
@@ -510,19 +475,15 @@ public class SalidaCondicionServiceImpl implements SalidaCondicionService {
             idVentaGenerada = ventaGuardada.getIdVenta();
 
             for (DetalleSalidaCondicion det : detallesVendidos) {
-                MovimientoInventario movVenta = MovimientoInventario.builder()
-                        .producto(det.getProducto())
-                        .usuario(usuario)
-                        .tipoMovimiento(TipoMovimiento.VENTA)
-                        .cantidad(det.getCantidadVendida())
-                        .costoUnitario(det.getProducto().getCostoPromedioCompra())
-                        .stockOrigen(TipoStock.CONDICION)
-                        .stockDestino(null)
-                        .referencia(ventaGuardada.getNumeroComprobante())
-                        .motivo("Venta generada desde salida a condición #" + salida.getIdSalida())
-                        .fechaMovimiento(LocalDateTime.now())
-                        .build();
-                movimientoInventarioRepository.save(movVenta);
+                inventarioService.moverStock(
+                        det.getProducto().getIdProducto(),
+                        det.getCantidadVendida(),
+                        TipoStock.CONDICION,
+                        null,
+                        TipoMovimiento.VENTA,
+                        ventaGuardada.getNumeroComprobante(),
+                        "Venta generada desde salida a condición #" + salida.getIdSalida()
+                );
             }
         } else if (garantiaPrevia.compareTo(BigDecimal.ZERO) > 0) {
             // 100% devuelto y hubo garantía previa -> reembolsar toda la garantía

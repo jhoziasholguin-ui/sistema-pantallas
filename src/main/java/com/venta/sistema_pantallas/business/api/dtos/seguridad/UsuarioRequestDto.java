@@ -2,6 +2,7 @@ package com.venta.sistema_pantallas.business.api.dtos.seguridad;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.*;
 
@@ -16,7 +17,7 @@ public class UsuarioRequestDto {
     private Long idRol;
 
     @NotBlank(message = "El DNI es obligatorio")
-    @Size(max = 15, message = "El DNI no puede superar los 15 caracteres")
+    @Pattern(regexp = "\\d{8}", message = "El DNI debe contener exactamente 8 dígitos numéricos")
     private String dni;
 
     @NotBlank(message = "Los nombres son obligatorios")
